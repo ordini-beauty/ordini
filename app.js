@@ -3,10 +3,10 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWith
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot,
   addDoc, setDoc, deleteDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { giacenzaOmaggi, daRicontattare, linkWhatsApp, euro, chiave, IO, STORICO, completaCostiScorta } from "./calc.js?v=51";
-import { convertiFoglio, parseOmaggi, dividiProdotti, abbinaSigla } from "./importa.js?v=51";
+import { giacenzaOmaggi, daRicontattare, linkWhatsApp, euro, chiave, IO, STORICO, completaCostiScorta } from "./calc.js?v=52";
+import { convertiFoglio, parseOmaggi, dividiProdotti, abbinaSigla } from "./importa.js?v=52";
 import { qtaDi, isMia, totaleAcquisto, indiceProdotti, costoRiga, calcolaVendita, magazzino, valoreMagazzino, valoreInArrivo, valoreTolti, costiDaTotale, stimaDaSconto, scontoDi, valoreOrdine, fatturaInAttesa,
-  riepilogo, mesiPresenti, venditeComeOrdini, acquistiComeOrdini, convertiOrdini } from "./model.js?v=51";
+  riepilogo, mesiPresenti, venditeComeOrdini, acquistiComeOrdini, convertiOrdini } from "./model.js?v=52";
 
 // ---------- Configurazione ----------
 // Il file viene letto come testo: funziona con o senza "export", con le righe import di Firebase e con i commenti.
@@ -91,6 +91,9 @@ const avatarVendita = (v) => avatar(nomeVendita(v), isMia(v));
 let toastTimer;
 function avviso(testo, annulla) {
   const t = $("#toast");
+  // la scheda aperta (dialog) sta sopra a tutto: l'avviso va messo dentro di lei, altrimenti resta nascosto dietro
+  const sheet = $("#sheet"), dove = sheet.open ? sheet : document.body;
+  if (t.parentElement !== dove) dove.appendChild(t);
   t.innerHTML = `<span>${esc(testo)}</span>${annulla ? `<button id="toast-undo">Annulla</button>` : ""}`;
   t.classList.remove("hidden");
   clearTimeout(toastTimer);
@@ -574,6 +577,7 @@ function htmlListaAcquisti() {
   if (!acquisti.length) return `<div class="empty"><div class="e-ico"></div><b>Nessun ordine a Yves Rocher</b><br>Tocca “Ordine a Yves Rocher” per segnare cosa hai comprato.</div>`;
   let h = intestazioneLista("acquisti", acquisti.length), meseCorr = "";
   for (const a of acquisti) {
+    if (a.id === ID_OMAGGI_VENDITA) continue;   // contenitore tecnico degli omaggi messi in vendita: non è un ordine vero
     const m = String(a.data || "").slice(0, 7);
     if (m !== meseCorr) { meseCorr = m; h += `<div class="section"><h2 style="text-transform:capitalize">${new Date(m + "-01T00:00").toLocaleDateString("it-IT", { month: "long", year: "numeric" })}</h2></div>`; }
     const { tot, usati } = assegnatiAcquisto(a);
@@ -2063,6 +2067,7 @@ function htmlOmaggi() {
   }
   return h;
 }
+const ID_OMAGGI_VENDITA = "omaggi-in-vendita";
 // Un omaggio che si rivende: esce dagli omaggi ed entra in magazzino come regalo di Yves Rocher (costo 0)
 function omaggioInMagazzino(nome, poiVendi) {
   const v = giacenzaOmaggi(ordiniPerOmaggi(), movimenti).find(x => chiave(x.nome) === chiave(nome)); if (!v || v.giacenza <= 0) return;
@@ -2085,8 +2090,10 @@ function omaggioInMagazzino(nome, poiVendi) {
     const arrivati = acquisti.filter(a => a.arrivato !== false);
     // l'ordine con cui è arrivato (il più recente); se l'avevi aggiunto a mano, l'ordine arrivato più recente
     const conOmaggio = arrivati.find(a => (a.omaggiRicevuti || []).some(x => chiave(x.nome) === chiave(v.nome) && Number(x.qta) > 0));
-    const a = conOmaggio || arrivati[0];
-    if (!a) return avviso("Serve almeno un ordine a Yves Rocher arrivato");
+    // se l'omaggio non viene da un ordine, va in un "ordine" tecnico a costo 0 dedicato agli omaggi in vendita (non cambia le spese)
+    const a = conOmaggio || acquisti.find(x => x.id === ID_OMAGGI_VENDITA) ||
+      { id: ID_OMAGGI_VENDITA, data: oggi(), arrivato: true, spedizione: 0, prodotti: [], numeroOrdine: "", omaggiRicevuti: [], nota: "Omaggi messi in vendita" };
+    const esiste = acquisti.some(x => x.id === a.id);
     const nuovo = structuredClone(senzaId(a)), mod = [];
     let resto = quanti;
     if (conOmaggio) nuovo.omaggiRicevuti = (nuovo.omaggiRicevuti || []).map(x => {
@@ -2095,7 +2102,7 @@ function omaggioInMagazzino(nome, poiVendi) {
     }).filter(x => Number(x.qta) > 0);
     if (resto > 0) { const ref = doc(col("movimentiOmaggi")); mod.push({ ref, prima: null, dopo: { nome: v.nome, qta: -resto, data: oggi(), nota: "messo in magazzino per venderlo" } }); }
     nuovo.prodotti = [...(nuovo.prodotti || []), { id: nuovoId(), nome: v.nome, qta: quanti, costo: 0, regalo: true, daOmaggio: true, tipoAcquisto: "singolo", codice: "", ...(prezzo ? { prezzo } : {}) }];
-    mod.unshift({ ref: refAcquisto(a.id), prima: senzaId(a), dopo: nuovo });
+    mod.unshift({ ref: refAcquisto(a.id), prima: esiste ? senzaId(a) : null, dopo: nuovo });
     await scriviConAnnulla(mod, `${v.nome}: ${quanti === 1 ? "messo" : quanti + " messi"} in magazzino`);
     if (prezzo && !voceCatalogo(v.nome)?.prezzo) inBackground(setDoc(doc(col("catalogo"), slug(v.nome)), { nome: v.nome, prezzo }, { merge: true }));
     chiudiSheet(true);
@@ -2416,7 +2423,7 @@ function renderSoldi() {
     </div>
     <input type="file" id="file-restore" accept=".json,application/json" class="hidden">
     <button class="ghost" id="b-logout" style="width:100%;margin-top:22px">Esci (${esc(auth.currentUser?.email)})</button>
-    <p class="versione" style="text-align:center">v51</p>`;
+    <p class="versione" style="text-align:center">v52</p>`;
   $$("[data-mese]").forEach(b => b.addEventListener("click", () => { meseSel = b.dataset.mese; renderSoldi(); window.scrollTo({ top: 0, behavior: "smooth" }); }));
   $$("[data-sit-paga]").forEach(b => b.addEventListener("click", () => segnaPagati([b.dataset.sitPaga])));
   $("#m-prev").addEventListener("click", () => { meseSel = sposta(meseSel, -1); renderSoldi(); });
