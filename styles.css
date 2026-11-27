@@ -458,3 +458,4 @@ button.rapido::before { content: "→"; opacity: .8; }
 .debito div { display: flex; flex-direction: column; min-width: 0; }
 .debito small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .debito .rapido, .card .debito button.rapido { margin-top: 0; padding: 6px 10px; font-size: 12.5px; }
+.ord-riga { display: grid; grid-template-columns: 110px 1fr; gap: 8px; }

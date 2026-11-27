@@ -3,10 +3,10 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWith
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot,
   addDoc, setDoc, deleteDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { giacenzaOmaggi, daRicontattare, linkWhatsApp, euro, chiave, IO, STORICO, completaCostiScorta } from "./calc.js?v=52";
-import { convertiFoglio, parseOmaggi, dividiProdotti, abbinaSigla } from "./importa.js?v=52";
+import { giacenzaOmaggi, daRicontattare, linkWhatsApp, euro, chiave, IO, STORICO, completaCostiScorta } from "./calc.js?v=53";
+import { convertiFoglio, parseOmaggi, dividiProdotti, abbinaSigla } from "./importa.js?v=53";
 import { qtaDi, isMia, totaleAcquisto, indiceProdotti, costoRiga, calcolaVendita, magazzino, valoreMagazzino, valoreInArrivo, valoreTolti, costiDaTotale, stimaDaSconto, scontoDi, valoreOrdine, fatturaInAttesa,
-  riepilogo, mesiPresenti, venditeComeOrdini, acquistiComeOrdini, convertiOrdini } from "./model.js?v=52";
+  riepilogo, mesiPresenti, venditeComeOrdini, acquistiComeOrdini, convertiOrdini } from "./model.js?v=53";
 
 // ---------- Configurazione ----------
 // Il file viene letto come testo: funziona con o senza "export", con le righe import di Firebase e con i commenti.
@@ -523,7 +523,8 @@ function richiesteDaOrdinare() {
   const m = new Map();
   for (const v of vendite) for (const r of v.righe || []) if (rigaDaOrdinare(r)) {
     const k = chiave(r.nome);
-    if (!m.has(k)) m.set(k, { nome: r.nome, qta: 0, chi: [] });
+    if (!m.has(k)) m.set(k, { nome: r.nome, qta: 0, chi: [], codice: "" });
+    if (r.codice && !m.get(k).codice) m.get(k).codice = r.codice;
     const g = m.get(k); g.qta += qtaDi(r); g.chi.push(nomeVendita(v).split(" ")[0] + (qtaDi(r) > 1 ? ` (${qtaDi(r)})` : ""));
   }
   return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome, "it"));
@@ -532,7 +533,7 @@ function riquadroDaOrdinare() {
   const r = richiesteDaOrdinare(); if (!r.length) return "";
   return `<div class="card da-ordinare-box"><div class="row"><h3>Da ordinare</h3><span class="count c-blue">${somma(r, x => x.qta)}</span></div>
     <div class="sub" style="margin-bottom:8px">Le cose che ti hanno chiesto le clienti e che non hai ancora ordinato.</div>
-    ${r.map(x => { const cod = codiceDi(x.nome, "singolo"); return `<div class="money-row"><span><b>${x.qta > 1 ? x.qta + "× " : ""}${esc(x.nome)}</b><br><span class="muted" style="font-size:14px">per ${esc(x.chi.join(", "))}</span></span>
+    ${r.map(x => { const cod = x.codice || codiceDi(x.nome, "singolo"); return `<div class="money-row"><span><b>${x.qta > 1 ? x.qta + "× " : ""}${esc(x.nome)}</b><br><span class="muted" style="font-size:14px">per ${esc(x.chi.join(", "))}</span></span>
       ${cod ? `<span class="cod-tag">${esc(cod)}</span>` : `<span class="cod-tag manca">senza codice</span>`}</div>`; }).join("")}
     <div class="actions"><button class="primary" data-ordina-ora>Ordinale a Yves Rocher</button></div></div>`;
 }
@@ -967,7 +968,7 @@ function apriAcquisto(a, opz = {}) {
     for (const x of richiesteTutte().filter(x => scelte.has(x.k))) {
       let p = acq.prodotti.find(p => p._daRichieste && chiave(p.nome) === chiave(x.r.nome));
       if (p) p.qta = qtaDi(p) + qtaDi(x.r);
-      else { p = { id: nuovoId(), nome: x.r.nome, qta: qtaDi(x.r), costo: costoDi(x.r.nome, "singolo"), tipoAcquisto: "singolo", codice: codiceDi(x.r.nome, "singolo"), _daRichieste: true,
+      else { p = { id: nuovoId(), nome: x.r.nome, qta: qtaDi(x.r), costo: costoDi(x.r.nome, "singolo"), tipoAcquisto: "singolo", codice: normCodice(x.r.codice) || codiceDi(x.r.nome, "singolo"), _daRichieste: true,
         prezzo: numIt(x.r.prezzo) || voceCatalogo(x.r.nome)?.prezzo || "" }; acq.prodotti.push(p); }
       collegamenti.push({ venditaId: x.v.id, rigaId: x.r.id, prodottoId: p.id });
     }
@@ -1558,7 +1559,7 @@ function apriVendita(v, opz = {}) {
         ${v || opz.clienteId ? `<button class="pill c-blue" id="cambia-chi" style="margin:0 0 10px">${esc(nomeVendita(ven))} · Cambia</button>` : ""}
         ${ven.clienteId === STORICO ? `<div class="banner" style="display:block">Ordine di gruppo dal vecchio file.<div class="actions" style="margin-top:8px"><button class="c-gold" id="dividi">Dividi tra le clienti</button></div></div>` : ""}
         <div class="items">${ven.righe.map((r, i) => { const daOrd = rigaDaOrdinare(r), c = costoRiga(r, idx); return `<div class="item riga-ven">
-            <div class="i-name"><b>${esc(nomeArt(r))}</b><br><span class="tag-${daOrd ? "ordinare" : "scorta"}">${daOrd ? "da ordinare" : r.fonte && acquistoDi(r.fonte.acquistoId)?.prodotti.find(p => p.id === r.fonte.prodottoId)?.confezione ? "dalla confezione" : acquistoDi(r.fonte?.acquistoId)?.arrivato === false ? "in arrivo" : "dal magazzino"}</span>
+            <div class="i-name"><b>${esc(nomeArt(r))}</b><br><span class="tag-${daOrd ? "ordinare" : "scorta"}">${daOrd ? "da ordinare" : r.fonte && acquistoDi(r.fonte.acquistoId)?.prodotti.find(p => p.id === r.fonte.prodottoId)?.confezione ? "dalla confezione" : acquistoDi(r.fonte?.acquistoId)?.arrivato === false ? "in arrivo" : "dal magazzino"}</span>${r.codice ? ` <span class="cod-tag">${esc(r.codice)}</span>` : ""}
               ${mia() && c !== null ? `<span class="muted" style="font-size:13px"> · costo ${euro(c)}</span>` : ""}
               ${!daOrd && !mia() ? `<button class="link link-piccolo" data-mio="${i}">Era mio, non della cliente: rimettilo in magazzino</button>` : ""}
               ${daOrd && disp.some(g => !g.confezione && chiave(g.nome) === chiave(r.nome) && g.disponibili - g.inArrivo >= qtaDi(r)) ? `<button class="link link-piccolo" data-collega="${i}">Ce l'hai in magazzino: prendilo da lì</button>` : ""}</div>
@@ -1578,7 +1579,8 @@ function apriVendita(v, opz = {}) {
 
         <div class="add-box">
           <div class="gift-sub" style="margin:0">${disp.length ? "Non è in magazzino? Da ordinare" : "Prodotto da ordinare"}</div>
-          <input id="ord-nome" list="dl-prodotti" placeholder="Nome del prodotto" autocomplete="off">
+          <div class="ord-riga"><input id="ord-cod" class="cod-in" placeholder="Codice" autocapitalize="characters" spellcheck="false" autocomplete="off">
+            <input id="ord-nome" list="dl-prodotti" placeholder="Nome del prodotto" autocomplete="off"></div>
           <div class="two-col"><input id="ord-prezzo" inputmode="decimal" placeholder="${mia() ? "(per te: conta il costo)" : "Prezzo di vendita €"}" ${mia() ? "disabled" : ""}>
             <button class="c-blue" id="ord-add">＋ Aggiungi</button></div>
           <div class="hint" style="margin:0">Lo ritrovi nell'ordine a Yves Rocher, tra le richieste da ordinare.</div>
@@ -1639,10 +1641,16 @@ function apriVendita(v, opz = {}) {
       inAttesaConf = null; passoCosa();
     });
     const ordNome = $("#ord-nome"), ordPrezzo = $("#ord-prezzo");
-    ordNome.addEventListener("change", () => { const p = voceCatalogo(ordNome.value)?.prezzo; if (p && !ordPrezzo.value && !mia()) ordPrezzo.value = inIt(p); });
+    const ordCod = $("#ord-cod");
+    ordNome.addEventListener("change", () => { const p = voceCatalogo(ordNome.value)?.prezzo; if (p && !ordPrezzo.value && !mia()) ordPrezzo.value = inIt(p);
+      if (!ordCod.value) ordCod.value = codiceDi(ordNome.value, "singolo"); });
+    // dal codice ritrovo nome e prezzo, se l'hai già usato
+    ordCod.addEventListener("change", () => { const t = voceDaCodice(ordCod.value); if (!t || t.tipo === "set") return;
+      if (!ordNome.value.trim()) ordNome.value = t.voce.nome;
+      if (t.voce.prezzo && !ordPrezzo.value && !mia()) ordPrezzo.value = inIt(t.voce.prezzo); });
     const aggOrd = () => {
       const nome = ordNome.value.trim(); if (!nome) { ordNome.focus(); return false; }
-      ven.righe.push({ id: nuovoId(), nome, qta: 1, prezzo: mia() ? 0 : numIt(ordPrezzo.value), consegnato: false });
+      ven.righe.push({ id: nuovoId(), nome, qta: 1, prezzo: mia() ? 0 : numIt(ordPrezzo.value), consegnato: false, ...(normCodice(ordCod.value) ? { codice: normCodice(ordCod.value) } : {}) });
       segna(); return true;
     };
     $("#ord-add").addEventListener("click", () => { if (aggOrd()) { passoCosa(); $("#ord-nome").focus(); } });
@@ -1714,6 +1722,8 @@ function apriVendita(v, opz = {}) {
       }
       await scriviConAnnulla(mod, rimessi.length ? "Salvato · rimesso in magazzino" : null);
       if (!mia()) for (const r of dati.righe) if (r.prezzo) setDoc(doc(col("catalogo"), slug(r.nome)), { nome: r.nome, prezzo: r.prezzo }, { merge: true });
+      // il codice scritto qui finisce nei codici ricordati (se per quel prodotto non ce n'era già uno)
+      for (const r of dati.righe) if (r.codice && !codiceDi(r.nome, "singolo")) inBackground(setDoc(doc(col("catalogo"), slug(r.nome)), { nome: r.nome, codiceSingolo: r.codice }, { merge: true }));
       chiudiSheet(true);
       const nuoveRich = dati.righe.filter(rigaDaOrdinare).length - (v?.righe || []).filter(rigaDaOrdinare).length;
       avviso(nuoveRich > 0 ? `Salvato: ${plurale(nuoveRich, "prodotto aggiunto", "prodotti aggiunti")} a “Da ordinare” in Acquisti` : v ? "✓ Vendita aggiornata" : "✓ Vendita salvata");
@@ -2423,7 +2433,7 @@ function renderSoldi() {
     </div>
     <input type="file" id="file-restore" accept=".json,application/json" class="hidden">
     <button class="ghost" id="b-logout" style="width:100%;margin-top:22px">Esci (${esc(auth.currentUser?.email)})</button>
-    <p class="versione" style="text-align:center">v52</p>`;
+    <p class="versione" style="text-align:center">v53</p>`;
   $$("[data-mese]").forEach(b => b.addEventListener("click", () => { meseSel = b.dataset.mese; renderSoldi(); window.scrollTo({ top: 0, behavior: "smooth" }); }));
   $$("[data-sit-paga]").forEach(b => b.addEventListener("click", () => segnaPagati([b.dataset.sitPaga])));
   $("#m-prev").addEventListener("click", () => { meseSel = sposta(meseSel, -1); renderSoldi(); });
