@@ -3,10 +3,10 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWith
   from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot,
   addDoc, setDoc, deleteDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { giacenzaOmaggi, daRicontattare, linkWhatsApp, euro, chiave, IO, STORICO, completaCostiScorta } from "./calc.js?v=53";
-import { convertiFoglio, parseOmaggi, dividiProdotti, abbinaSigla } from "./importa.js?v=53";
+import { giacenzaOmaggi, daRicontattare, linkWhatsApp, euro, chiave, IO, STORICO, completaCostiScorta } from "./calc.js?v=54";
+import { convertiFoglio, parseOmaggi, dividiProdotti, abbinaSigla } from "./importa.js?v=54";
 import { qtaDi, isMia, totaleAcquisto, indiceProdotti, costoRiga, calcolaVendita, magazzino, valoreMagazzino, valoreInArrivo, valoreTolti, costiDaTotale, stimaDaSconto, scontoDi, valoreOrdine, fatturaInAttesa,
-  riepilogo, mesiPresenti, venditeComeOrdini, acquistiComeOrdini, convertiOrdini } from "./model.js?v=53";
+  riepilogo, mesiPresenti, venditeComeOrdini, acquistiComeOrdini, convertiOrdini } from "./model.js?v=54";
 
 // ---------- Configurazione ----------
 // Il file viene letto come testo: funziona con o senza "export", con le righe import di Firebase e con i commenti.
@@ -457,9 +457,8 @@ const giorniTra = (a, b) => Math.round((Date.parse(b + "T00:00Z") - Date.parse(a
 const VICINO = 0.25;   // "vicina" al livello dopo = le manca meno del 25% della soglia
 function statoLivello(dataRif = oggi()) {
   const { periodo, soglie } = prefLivelli(), k = periodoDi(dataRif, periodo);
-  const indice = indiceProdotti(acquisti);   // tutti gli ordini (clienti e "Per me") per data dell'ordine, pagati o no
-  const valore = (v) => { const c = calcolaVendita(v, indice); return isMia(v) ? Math.max(c.totale, c.spesoPerMe) : c.totale; };
-  const speso = Math.round(somma(vendite.filter(v => periodoDi(v.data, periodo) === k), valore) * 100) / 100;
+  // quanto spendi in ordini a Yves Rocher nel trimestre (data dell'ordine; fattura vera o, se non c'è ancora, la stima)
+  const speso = Math.round(somma(acquisti.filter(a => a.id !== ID_OMAGGI_VENDITA && periodoDi(a.data, periodo) === k), totaleAcquisto) * 100) / 100;
   const scala = [["Base", soglie.base, "lv-base"], ["Expert", soglie.expert, "lv-expert"], ["Prestige", soglie.prestige, "lv-prestige"]];
   let i = -1; scala.forEach(([, da], j) => { if (speso >= da) i = j; });
   const prossimo = scala[i + 1] || null;
@@ -507,13 +506,13 @@ function htmlLivello(dataRif, compatto) {
   return `<div class="card livello-card ${L.classe}">
     <div class="livello-testa"><div><div class="livello-eti">Livello · ${esc(L.nomePeriodo)}</div>
       <div class="livello-nome">${L.nome || "Nessun livello"}</div></div>
-      <div style="text-align:right"><div class="livello-eti">Vendite</div><div class="num" style="font:600 22px var(--serif)">${euro(L.speso)}</div></div></div>
+      <div style="text-align:right"><div class="livello-eti">Spesi su Yves Rocher</div><div class="num" style="font:600 22px var(--serif)">${euro(L.speso)}</div></div></div>
     <div class="livello-scala">${segmenti.map(x => `<div><span style="width:${x}%"></span></div>`).join("")}</div>
     <div class="livello-tacche">${L.scala.map(([n, da], j) => `<span class="${j <= L.indice ? "on" : ""}">${n} · ${euro(da).replace(",00", "")}</span>`).join("")}</div>
     ${vicina
-      ? `<div class="livello-avviso">${L.giorniFine === 0 ? "Oggi è l'ultimo giorno del trimestre" : `Mancano ${L.giorniFine} ${L.giorniFine === 1 ? "giorno" : "giorni"} alla fine del trimestre`}: con <b>${euro(L.mancano)}</b> di vendite arrivi a ${L.prossimo[0]}.</div>`
+      ? `<div class="livello-avviso">${L.giorniFine === 0 ? "Oggi è l'ultimo giorno del trimestre" : `Mancano ${L.giorniFine} ${L.giorniFine === 1 ? "giorno" : "giorni"} alla fine del trimestre`}: con <b>${euro(L.mancano)}</b> di ordini a Yves Rocher arrivi a ${L.prossimo[0]}.</div>`
       : L.corrente && !compatto ? `<div class="hint" style="margin-top:8px">Il trimestre finisce il ${dataLunga(L.fine)} (tra ${L.giorniFine} giorni).</div>` : ""}
-    ${compatto || vicina ? "" : `<div class="hint" style="margin-top:10px">${L.prossimo ? `Mancano <b>${euro(L.mancano)}</b> di vendite per arrivare al livello ${L.prossimo[0]}.` : "Hai raggiunto il livello più alto."}</div>`}
+    ${compatto || vicina ? "" : `<div class="hint" style="margin-top:10px">${L.prossimo ? `Mancano <b>${euro(L.mancano)}</b> di ordini a Yves Rocher per arrivare al livello ${L.prossimo[0]}.` : "Hai raggiunto il livello più alto."}</div>`}
     ${compatto && L.prossimo && !vicina ? `<div class="hint" style="margin-top:8px">Mancano ${euro(L.mancano)} al livello ${L.prossimo[0]}</div>` : ""}
   </div>`;
 }
@@ -2413,7 +2412,7 @@ function renderSoldi() {
     <div class="section"><h2>Impostazioni</h2></div>
     <div class="yesno" id="box-notifiche"><div class="yn-q">Notifiche</div><div class="hint" style="margin:0">Controllo…</div></div>
     <div class="yesno"><div class="yn-q">Livelli</div>
-      <div class="hint" style="margin:-4px 0 10px">Il livello si calcola per trimestre (gennaio–marzo, aprile–giugno, luglio–settembre, ottobre–dicembre) su tutti gli ordini: quelli delle clienti dal giorno in cui te li chiedono, più i tuoi "Per me".</div>
+      <div class="hint" style="margin:-4px 0 10px">Il livello si calcola per trimestre (gennaio–marzo, aprile–giugno, luglio–settembre, ottobre–dicembre) su quanto spendi in ordini a Yves Rocher: il totale della fattura o, finché non arriva, la stima.</div>
       <div class="livello-soglie">${[["base", "Base da"], ["expert", "Expert da"], ["prestige", "Prestige da"]].map(([k, t]) =>
         `<div><label>${t}</label><input data-lv-soglia="${k}" inputmode="decimal" value="${esc(inIt(prefLivelli().soglie[k]))}"></div>`).join("")}</div>
       <button class="c-blue" id="lv-salva" style="width:100%;margin-top:10px">Salva livelli</button></div>
@@ -2433,7 +2432,7 @@ function renderSoldi() {
     </div>
     <input type="file" id="file-restore" accept=".json,application/json" class="hidden">
     <button class="ghost" id="b-logout" style="width:100%;margin-top:22px">Esci (${esc(auth.currentUser?.email)})</button>
-    <p class="versione" style="text-align:center">v53</p>`;
+    <p class="versione" style="text-align:center">v54</p>`;
   $$("[data-mese]").forEach(b => b.addEventListener("click", () => { meseSel = b.dataset.mese; renderSoldi(); window.scrollTo({ top: 0, behavior: "smooth" }); }));
   $$("[data-sit-paga]").forEach(b => b.addEventListener("click", () => segnaPagati([b.dataset.sitPaga])));
   $("#m-prev").addEventListener("click", () => { meseSel = sposta(meseSel, -1); renderSoldi(); });
@@ -2841,13 +2840,13 @@ function calcolaPromemoria() {
   const L = statoLivello();
   if (p.livelli !== false && L.nome) { const ora = new Date(); ora.setMinutes(0, 0, 0);
     lista.push({ id: `livello:${L.chiave}:${L.nome}`, quando: ora.getTime(), titolo: `Livello ${L.nome} raggiunto`,
-      testo: `Hai ${euro(L.speso)} di vendite ${L.nomePeriodo === "da sempre" ? "in tutto" : "nel periodo " + L.nomePeriodo}.${L.prossimo ? ` Mancano ${euro(L.mancano)} al livello ${L.prossimo[0]}.` : ""}` }); }
+      testo: `Hai speso ${euro(L.speso)} su Yves Rocher ${L.nomePeriodo === "da sempre" ? "in tutto" : "nel periodo " + L.nomePeriodo}.${L.prossimo ? ` Mancano ${euro(L.mancano)} al livello ${L.prossimo[0]}.` : ""}` }); }
   // vicina al livello successivo verso fine trimestre
   if (p.livelli !== false && L.prossimo && L.mancano <= L.prossimo[1] * VICINO) {
     for (const meno of [21, 14, 7, 3]) {
       const g = piu(L.fine, -meno); if (g < oggiIso) continue;
       lista.push({ id: `vicino:${L.chiave}:${L.prossimo[0]}:${meno}`, quando: quando(g), titolo: `Sei vicina al livello ${L.prossimo[0]}`,
-        testo: `Mancano ${meno} giorni alla fine del trimestre e ti servono circa ${euro(L.mancano)} di vendite. Apri l'app per il dato aggiornato.` });
+        testo: `Mancano ${meno} giorni alla fine del trimestre e ti servono circa ${euro(L.mancano)} di ordini a Yves Rocher. Apri l'app per il dato aggiornato.` });
     }
   }
   // soglia superata nel mese corrente: una notifica sola (il Worker non la rimanda)
